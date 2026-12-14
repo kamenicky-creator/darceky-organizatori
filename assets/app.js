@@ -3,7 +3,7 @@
 
 const CFG = Object.assign({apiUrl:'/api/data', teamName:'', pollSeconds:60}, window.DARCEKY_CONFIG || {});
 const POLL_MS = Math.max(20, Number(CFG.pollSeconds) || 60) * 1000;
-const SERVER_VERSION = 1; // verzia apps-script/Code.gs, s ktorou táto stránka počíta
+const SERVER_VERSION = 2; // verzia apps-script/Code.gs, s ktorou táto stránka počíta
 const ADMIN_ID = '_admin';
 
 /* ---------- číselníky ---------- */
@@ -14,6 +14,8 @@ const DOVODY = [
   {v:'fix', l:'Business fix', d:'Vzťah treba napraviť: problém, reklamácia, výpadok, nespokojnosť alebo riziko odchodu. Poznámka je povinná.'}
 ];
 const STAVY = [{v:'navrhnute', l:'Navrhnuté'}, {v:'schvalene', l:'Schválené'}, {v:'objednane', l:'Objednané'}, {v:'odovzdane', l:'Odovzdané'}];
+const ODOVZ = [{v:'osobne', l:'Osobne'}, {v:'postou', l:'Poštou'}];
+const OL = Object.fromEntries(ODOVZ.map(k => [k.v, k]));
 const TL = Object.fromEntries(TIERS.map(k => [k.v, k]));
 const DL = Object.fromEntries(DOVODY.map(k => [k.v, k]));
 const SL = Object.fromEntries(STAVY.map(k => [k.v, k]));
@@ -71,7 +73,7 @@ const S = {
   err:'', busy:0, lastOk:0,
   tab:'p', form:null,   // null | {mode:'client', key} | {mode:'new'} | {mode:'edit', id}
   pq:'', ptier:'', pscope:'me', plimit:120,
-  gq:'', gkam:'', gstav:'', gdovod:''
+  gq:'', gkam:'', gstav:'', gdovod:'', godovz:''
 };
 let CMAP = new Map(), EMAIL = {}, delId = null;
 
@@ -97,6 +99,7 @@ function cleanItem(b){
     tier: TL[b.tier] ? b.tier : '', kam: str(b.kam, 40), dovod: DL[b.dovod] ? b.dovod : '',
     pocet: toCount(b.pocet), stav: SL[b.stav] ? b.stav : 'navrhnute',
     termin: /^\d{4}-\d\d-\d\d$/.test(b.termin || '') ? b.termin : '', poznamka: str(b.poznamka, 500),
+    odovzdanie: OL[b.odovzdanie] ? b.odovzdanie : '',
     zapisal: str(b.zapisal, 40), zapisane: +b.zapisane || 0, upravil: str(b.upravil, 40), upravene: +b.upravene || 0,
     klient: str(b.klient, 160) || norm(b.organizator), mine: b.mine === true
   };
@@ -248,10 +251,12 @@ function chipsHtml(name, opts, withDef, cls){
 $('#cTier').innerHTML = chipsHtml('tier', TIERS, false, 'x-');
 $('#cDovod').innerHTML = chipsHtml('dovod', DOVODY, true, 'x-');
 $('#cStav').innerHTML = chipsHtml('stav', STAVY, false, 'x-');
+$('#cOdovz').innerHTML = chipsHtml('odovz', ODOVZ, false, 'x-');
 $('#defList').innerHTML = DOVODY.map(o => '<dt class="x-'+o.v+'">'+esc(o.l)+'</dt><dd>'+esc(o.d)+'</dd>').join('');
 $('#pTier').innerHTML = '<option value="">Všetky tiery</option>' + TIERS.map(k => '<option value="'+k.v+'">'+k.l+'</option>').join('');
 $('#gStav').innerHTML = '<option value="">Všetky stavy</option><option value="late">Po termíne</option>' + STAVY.map(k => '<option value="'+k.v+'">'+k.l+'</option>').join('');
 $('#gDovod').innerHTML = '<option value="">Všetky dôvody</option>' + DOVODY.map(k => '<option value="'+k.v+'">'+k.l+'</option>').join('');
+$('#gOdovz').innerHTML = '<option value="">Osobne aj poštou</option>' + ODOVZ.map(k => '<option value="'+k.v+'">'+k.l+'</option>').join('') + '<option value="none">Odovzdanie neurčené</option>';
 let teamSig = '';
 function renderTeamSelects(extraKam){
   const names = activeTeam().map(m => m.name);
@@ -281,7 +286,7 @@ function clearMarks(){
 function fillForm(v){
   renderTeamSelects(v.kam);
   $('#fOrg').value = v.organizator || ''; $('#fIco').value = v.ico || '';
-  setRadio('tier', v.tier || ''); setRadio('dovod', v.dovod || ''); setRadio('stav', v.stav || 'navrhnute');
+  setRadio('tier', v.tier || ''); setRadio('dovod', v.dovod || ''); setRadio('stav', v.stav || 'navrhnute'); setRadio('odovz', v.odovzdanie || '');
   $('#fKam').value = v.kam || '';
   $('#fPocet').value = String(v.pocet || 1); $('#fTermin').value = v.termin || ''; $('#fNote').value = v.poznamka || '';
   clearMarks(); syncNoteReq();
@@ -327,7 +332,7 @@ function readForm(){
   return {
     organizator: $('#fOrg').value.trim().replace(/\s+/g,' ').slice(0,120),
     ico: $('#fIco').value.replace(/\D/g,'').slice(0,12),
-    tier: radio('tier'), kam: $('#fKam').value, dovod: radio('dovod'), stav: radio('stav'),
+    tier: radio('tier'), kam: $('#fKam').value, dovod: radio('dovod'), stav: radio('stav'), odovzdanie: radio('odovz'),
     pocetRaw: $('#fPocet').value.trim(), termin: $('#fTermin').value, poznamka: $('#fNote').value.trim().slice(0,500)
   };
 }
@@ -340,6 +345,7 @@ function validate(d, isNew){
   markF($('#fsDovod'), !d.dovod);
   const pn = Number(d.pocetRaw), pBad = !(Number.isInteger(pn) && pn >= 1 && pn <= 999);
   markI($('#fPocet'), $('#fPocetWrap'), pBad); if(pBad) msgs.push('Počet musí byť celé číslo od 1 do 999.');
+  markF($('#fsOdovz'), !d.odovzdanie);
   markF($('#fsStav'), !d.stav);
   const nBad = d.dovod === 'fix' && d.poznamka.length < 3;
   markI($('#fNote'), $('#fNoteWrap'), nBad); if(nBad) msgs.push(ERR.note_required);
@@ -357,7 +363,7 @@ async function submit(){
   const d = readForm(), isNew = f.mode === 'new';
   if(!validate(d, isNew)) return;
   if(isNew && CMAP.has(norm(d.organizator))){ toast('Tento organizátor už v zozname je, otváram ho.'); openClient(norm(d.organizator)); return; }
-  const item = {kam:d.kam, dovod:d.dovod, pocet:Number(d.pocetRaw), stav:d.stav, termin:d.termin, poznamka:d.poznamka};
+  const item = {kam:d.kam, dovod:d.dovod, pocet:Number(d.pocetRaw), stav:d.stav, odovzdanie:d.odovzdanie, termin:d.termin, poznamka:d.poznamka};
   const btn = $('#submit'); btn.disabled = true;
   try {
     await write(async () => {
@@ -461,6 +467,9 @@ function renderStats(){
   if(!S.loaded){ $('#stats').innerHTML = ''; return; }
   const it = S.items, sum = a => a.reduce((s, x) => s + x.pocet, 0);
   const total = sum(it), orgs = new Set(it.map(x => x.klient)).size, late = it.filter(isLate).length;
+  // Poštou sa počítajú organizátori, nie darčeky: kto má viac darčekov poštou, dostane jeden balík.
+  const post = it.filter(x => x.odovzdanie === 'postou'), postOrgs = new Set(post.map(x => x.klient)).size, postKs = sum(post);
+  const noneOrgs = new Set(it.filter(x => !x.odovzdanie).map(x => x.klient)).size;
   const st = (n, t, c) => '<div class="stat '+(c||'')+'"><span class="n">'+n+'</span><span class="t">'+t+'</span></div>';
   $('#stats').innerHTML =
     st(total, plural(total,'darček','darčeky','darčekov'), 'hl') +
@@ -468,6 +477,8 @@ function renderStats(){
     st(late, 'po termíne', late ? 'pk' : '') +
     st(sum(it.filter(x => x.stav === 'navrhnute')), 'čaká na schválenie') +
     st(sum(it.filter(x => x.stav === 'odovzdane')), 'odovzdaných', 'gr') +
+    st(postOrgs, plural(postOrgs,'organizátor','organizátori','organizátorov')+' poštou ('+postKs+' ks)', 'gr') +
+    (noneOrgs ? st(noneOrgs, plural(noneOrgs,'organizátor','organizátori','organizátorov')+' bez určeného odovzdania', 'pk') : '') +
     DOVODY.map(k => st(sum(it.filter(x => x.dovod === k.v)), k.l, k.v === 'fix' ? 'pk' : (k.v === 'improvement' ? 'gr' : ''))).join('');
 }
 function renderForm(){
@@ -563,6 +574,7 @@ function filteredGifts(){
   return S.items
     .filter(x => !S.gkam || (S.gkam === '__mine' ? x.mine : x.kam === S.gkam))
     .filter(x => !S.gdovod || x.dovod === S.gdovod)
+    .filter(x => !S.godovz || (S.godovz === 'none' ? !x.odovzdanie : x.odovzdanie === S.godovz))
     .filter(x => !S.gstav || (S.gstav === 'late' ? isLate(x) : x.stav === S.gstav))
     .filter(x => !q || norm(x.organizator + ' ' + x.kam + ' ' + x.poznamka + ' ' + x.zapisal).indexOf(q) !== -1)
     .sort((a,b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : collator.compare(a.organizator, b.organizator));
@@ -575,7 +587,7 @@ function renderGifts(){
   if(!S.items.length){ wrap.innerHTML = '<div class="empty"><p>Zatiaľ tu nie je žiadny darček. Pridaj prvý z portfólia.</p></div>'; $('#gFoot').textContent = ''; return; }
   const rows = filteredGifts();
   if(!rows.length){ wrap.innerHTML = '<div class="empty"><p>Filtru nezodpovedá žiadny darček.</p></div>'; $('#gFoot').textContent = ''; return; }
-  let h = '<table><thead><tr><th scope="col">Organizátor</th><th scope="col">Tier</th><th scope="col">KAM</th><th scope="col">Dôvod</th><th scope="col" class="num">Počet</th><th scope="col">Stav</th><th scope="col">Termín</th><th scope="col">Poznámka</th><th scope="col">Zapísal</th><th scope="col" aria-label="Akcie"></th></tr></thead><tbody>';
+  let h = '<table><thead><tr><th scope="col">Organizátor</th><th scope="col">Tier</th><th scope="col">KAM</th><th scope="col">Dôvod</th><th scope="col" class="num">Počet</th><th scope="col">Stav</th><th scope="col">Odovzdanie</th><th scope="col">Termín</th><th scope="col">Poznámka</th><th scope="col">Zapísal</th><th scope="col" aria-label="Akcie"></th></tr></thead><tbody>';
   rows.forEach(x => {
     const d = DL[x.dovod], s = SL[x.stav], late = isLate(x);
     const changed = x.upravene && x.upravene - x.zapisane > 60000;
@@ -587,6 +599,7 @@ function renderGifts(){
       '<td>'+(d ? '<span class="tag dv-'+x.dovod+'">'+d.l+'</span>' : '<span class="plain">–</span>')+'</td>' +
       '<td class="num">'+x.pocet+'</td>' +
       '<td>'+(s ? '<span class="tag st-'+x.stav+'">'+s.l+'</span>' : '–')+'</td>' +
+      '<td class="plain">'+(OL[x.odovzdanie] ? OL[x.odovzdanie].l : 'neurčené')+'</td>' +
       '<td class="plain'+(late ? ' late' : '')+'">'+(x.termin ? fmtDate(x.termin) + (late ? ' · po termíne' : '') : '–')+'</td>' +
       '<td class="note-cell">'+(x.poznamka ? esc(x.poznamka) : '–')+'</td>' +
       '<td class="who-cell" title="'+esc(whoTitle)+'"><b>'+esc(x.zapisal || '–')+'</b> · '+fmtShort(x.zapisane)+(changed ? '<br>upravil '+esc(x.upravil || '–')+' · '+fmtShort(x.upravene) : '')+'</td>' +
@@ -594,7 +607,7 @@ function renderGifts(){
       '</tr>';
   });
   const sum = rows.reduce((a, x) => a + x.pocet, 0);
-  h += '</tbody><tfoot><tr><th scope="row" colspan="4">Spolu</th><td class="num"><b>'+sum+'</b></td><td colspan="5"></td></tr></tfoot></table>';
+  h += '</tbody><tfoot><tr><th scope="row" colspan="4">Spolu</th><td class="num"><b>'+sum+'</b></td><td colspan="6"></td></tr></tfoot></table>';
   wrap.innerHTML = h;
   const notes = [];
   if(rows.length !== S.items.length) notes.push('Zobrazených ' + rows.length + ' z ' + S.items.length + ' záznamov.');
@@ -605,9 +618,9 @@ function renderGifts(){
 /* ---------- export ---------- */
 function exportCsv(){
   const cell = v => '"' + String(v).replace(/"/g,'""') + '"';
-  const lines = [['Organizátor','IČO','Tier','KAM / kontakt u nás','Dôvod darčeku','Počet','Stav','Termín','Poznámka','Zapísal','Zapísané','Naposledy upravil','Upravené'].map(cell).join(';')];
+  const lines = [['Organizátor','IČO','Tier','KAM / kontakt u nás','Dôvod darčeku','Počet','Stav','Odovzdanie','Termín','Poznámka','Zapísal','Zapísané','Naposledy upravil','Upravené'].map(cell).join(';')];
   filteredGifts().forEach(x => lines.push([x.organizator, x.ico, TL[x.tier] ? TL[x.tier].l : '', x.kam, DL[x.dovod] ? DL[x.dovod].l : '', x.pocet,
-    SL[x.stav] ? SL[x.stav].l : '', fmtDate(x.termin), x.poznamka, x.zapisal, fmtTs(x.zapisane), x.upravil, fmtTs(x.upravene)].map(cell).join(';')));
+    SL[x.stav] ? SL[x.stav].l : '', OL[x.odovzdanie] ? OL[x.odovzdanie].l : '', fmtDate(x.termin), x.poznamka, x.zapisal, fmtTs(x.zapisane), x.upravil, fmtTs(x.upravene)].map(cell).join(';')));
   const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'}));
   const a = document.createElement('a');
   a.href = url; a.download = 'darceky-organizatori.csv';
@@ -651,6 +664,7 @@ $('#gQ').addEventListener('input', e => { S.gq = e.target.value; renderGifts(); 
 $('#gKam').addEventListener('change', e => { S.gkam = e.target.value; renderGifts(); });
 $('#gStav').addEventListener('change', e => { S.gstav = e.target.value; renderGifts(); });
 $('#gDovod').addEventListener('change', e => { S.gdovod = e.target.value; renderGifts(); });
+$('#gOdovz').addEventListener('change', e => { S.godovz = e.target.value; renderGifts(); });
 $('#exportBtn').addEventListener('click', exportCsv);
 $('#gWrap').addEventListener('click', e => {
   const b = e.target.closest('button'); if(!b) return;
@@ -658,7 +672,7 @@ $('#gWrap').addEventListener('click', e => {
   else if(b.dataset.del){
     const it = S.items.find(x => x.id === b.dataset.del); if(!canTouch(it)) return;
     delId = it.id;
-    $('#delText').textContent = it.organizator + ': ' + (DL[it.dovod] ? DL[it.dovod].l : '–') + ', ' + it.pocet + ' ks, KAM ' + (it.kam || '–');
+    $('#delText').textContent = it.organizator + ': ' + (DL[it.dovod] ? DL[it.dovod].l : '–') + ', ' + it.pocet + ' ks' + (OL[it.odovzdanie] ? ', ' + OL[it.odovzdanie].l.toLowerCase() : '') + ', KAM ' + (it.kam || '–');
     const d = $('#delDlg'); if(typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open','');
   }
 });
