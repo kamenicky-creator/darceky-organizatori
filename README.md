@@ -5,7 +5,8 @@ Tímový prehľad darčekov pre organizátorov. Každý KAM si po prihlásení v
 - Brána „Kto si?“ ako v HO kalendári: po prihlásení si vyberieš meno a zobrazí sa tvoje portfólio
 - Klienti a tiery sa čítajú priamo z Google tabuľky „PLG CZ – retiering – source“ (hárok Source, stĺpce Final tier a Responsible new)
 - Ak organizátor v retieringu nie je, dá sa pridať ako nový (názov, IČO, tier)
-- Polia darčeka: KAM / kontakt u nás, Dôvod, Počet, Stav, Termín, Poznámka
+- Polia darčeka: KAM / kontakt u nás, Dôvod, Počet, Odovzdanie (Osobne / Poštou), Stav, Termín, Poznámka
+- V súhrne je počet organizátorov, ktorým darček pôjde poštou (organizátor s viacerými darčekmi poštou sa počíta raz), a ak treba, aj počet organizátorov bez určeného odovzdania
 - Dôvody: Business improvement, Business stable, Business fix (pri Business fix je poznámka povinná)
 - Stavy: Navrhnuté → Schválené → Objednané → Odovzdané, darčeky po termíne sú zvýraznené
 - Pri každom darčeku je uložené, kto ho zapísal a kedy, a kto ho naposledy upravil
@@ -63,7 +64,7 @@ Správca sa prihlási na tej istej stránke heslom z `ADMIN_PASSWORD`. Vyberie s
 
 Hárok **Tím** má stĺpce `id`, `meno`, `aktivny`, `email`. Do stĺpca `email` patrí adresa, pod ktorou je KAM v retieringu v stĺpci „Responsible new“ (viac adries oddeľ čiarkou). Podľa nej sa skladá portfólio. Nového kolegu pridáš novým riadkom, odchádzajúcemu nastav `aktivny` na FALSE: zmizne z výberu, jeho záznamy zostanú. Klienti s adresou `service@…` alebo s adresou, ktorá v hárku Tím nie je, sú v prehľade ako „Servisní klienti (bez KAM)“.
 
-Hárok **Darčeky** má stĺpce `id`, `organizator`, `ico`, `tier`, `kam`, `dovod`, `pocet`, `stav`, `termin`, `poznamka`, `zapisal`, `zapisane`, `upravil`, `upravene`, `klient`, `vlastnik`. Hodnoty sú zapísané čitateľne (napríklad „PREMIUM“, „Business fix“, „Schválené“) a stĺpce s výberom majú rozbaľovací zoznam. Tier sa pri zápise skopíruje z retieringu, aby zostal taký, aký bol v čase darčeka.
+Hárok **Darčeky** má stĺpce `id`, `organizator`, `ico`, `tier`, `kam`, `dovod`, `pocet`, `stav`, `termin`, `poznamka`, `zapisal`, `zapisane`, `upravil`, `upravene`, `klient`, `vlastnik`, `odovzdanie`. Stĺpec `odovzdanie` (Osobne / Poštou) server do existujúceho hárku doplní sám na koniec. Hodnoty sú zapísané čitateľne (napríklad „PREMIUM“, „Business fix“, „Schválené“) a stĺpce s výberom majú rozbaľovací zoznam. Tier sa pri zápise skopíruje z retieringu, aby zostal taký, aký bol v čase darčeka.
 
 Hárok **Noví organizátori** obsahuje organizátorov pridaných v prehľade, ktorí nie sú v retieringu.
 

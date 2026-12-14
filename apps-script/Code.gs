@@ -26,13 +26,13 @@ const RETIER_SHEET = 'Source';
 const RETIER_COLS = {name: 'Promoter', vat: 'VAT number', platform: 'Platform', owner: 'Responsible new', tier: 'Final tier', gmv: 'GMV CZK'};
 const CACHE_SECONDS = 900;
 
-const VERSION = 1; // zvýš pri každej zmene kódu, stránka podľa toho pozná, čo beží
+const VERSION = 2; // zvýš pri každej zmene kódu, stránka podľa toho pozná, čo beží
 
 const SHEET = 'Darčeky';
 const ORG_SHEET = 'Noví organizátori';
 const TEAM_SHEET = 'Tím';
 const HEAD = ['id', 'organizator', 'ico', 'tier', 'kam', 'dovod', 'pocet', 'stav', 'termin', 'poznamka',
-  'zapisal', 'zapisane', 'upravil', 'upravene', 'klient', 'vlastnik'];
+  'zapisal', 'zapisane', 'upravil', 'upravene', 'klient', 'vlastnik', 'odovzdanie'];
 const ORG_HEAD = ['id', 'organizator', 'ico', 'tier', 'kam', 'pridal', 'pridane'];
 const TEAM_HEAD = ['id', 'meno', 'aktivny', 'email'];
 const C = {}; HEAD.forEach(function (h, i) { C[h] = i + 1; });
@@ -59,6 +59,7 @@ const DEFAULT_TEAM = [
 const TIER = {lite: 'LITE', profi: 'PROFI', premium: 'PREMIUM'};
 const DOVOD = {improvement: 'Business improvement', stable: 'Business stable', fix: 'Business fix'};
 const STAV = {navrhnute: 'Navrhnuté', schvalene: 'Schválené', objednane: 'Objednané', odovzdane: 'Odovzdané'};
+const ODOVZDANIE = {osobne: 'Osobne', postou: 'Poštou'};
 
 /* ---------- webová aplikácia ---------- */
 
@@ -153,7 +154,23 @@ function sheet_() {
     sh.setColumnWidth(C.dovod, 170);
     sh.setColumnWidth(C.poznamka, 300);
   }
+  ensureCols_(sh);
   return sh;
+}
+
+// Stĺpce pridané do HEAD neskôr (napr. odovzdanie) sa do existujúceho hárku doplnia na koniec.
+let colsOk_ = false;
+function ensureCols_(sh) {
+  if (colsOk_) return;
+  if (sh.getMaxColumns() < HEAD.length) sh.insertColumnsAfter(sh.getMaxColumns(), HEAD.length - sh.getMaxColumns());
+  const cell = sh.getRange(1, C.odovzdanie);
+  if (String(cell.getValue()).trim() !== 'odovzdanie') {
+    if (String(cell.getValue()).trim()) throw {code: 'server_error', message: 'V hárku Darčeky je v stĺpci ' + C.odovzdanie + ' iný údaj, čakal sa stĺpec odovzdanie.'};
+    cell.setValue('odovzdanie').setFontWeight('bold');
+    sh.getRange(2, C.odovzdanie, sh.getMaxRows() - 1, 1).setDataValidation(listRule_(values_(ODOVZDANIE)));
+    sh.setColumnWidth(C.odovzdanie, 110);
+  }
+  colsOk_ = true;
 }
 
 function orgSheet_() {
@@ -326,6 +343,7 @@ function readAll_() {
       tier: toCode_(TIER, g('tier')), kam: txt_(g('kam'), 40),
       dovod: toCode_(DOVOD, g('dovod')), pocet: Math.max(1, Math.min(999, Math.round(Number(g('pocet')) || 1))),
       stav: toCode_(STAV, g('stav')) || 'navrhnute', termin: isoDate_(g('termin')), poznamka: txt_(g('poznamka'), 500),
+      odovzdanie: toCode_(ODOVZDANIE, g('odovzdanie')),
       zapisal: txt_(g('zapisal'), 40), zapisane: time_(g('zapisane')),
       upravil: txt_(g('upravil'), 40), upravene: time_(g('upravene')),
       klient: String(g('klient')).trim() || norm_(g('organizator')), o: String(g('vlastnik')).trim()
@@ -357,7 +375,7 @@ function listFor_(req) {
     v: VERSION, team: readTeam_(), orgs: readOrgs_(),
     items: readAll_().map(function (it) {
       return {id: it.id, organizator: it.organizator, ico: it.ico, tier: it.tier, kam: it.kam, dovod: it.dovod, pocet: it.pocet,
-        stav: it.stav, termin: it.termin, poznamka: it.poznamka, zapisal: it.zapisal, zapisane: it.zapisane,
+        stav: it.stav, termin: it.termin, poznamka: it.poznamka, odovzdanie: it.odovzdanie, zapisal: it.zapisal, zapisane: it.zapisane,
         upravil: it.upravil, upravene: it.upravene, klient: it.klient, mine: !!me && it.o === me};
     })
   };
@@ -383,7 +401,9 @@ function clean_(item, team, keepKam) {
   const c = {
     kam: s(item.kam, 40), dovod: DOVOD[item.dovod] ? item.dovod : '', stav: STAV[item.stav] ? item.stav : '',
     pocet: pocet, termin: /^\d{4}-\d\d-\d\d$/.test(String(item.termin || '')) ? String(item.termin) : '',
-    poznamka: s(item.poznamka, 500)
+    poznamka: s(item.poznamka, 500),
+    // Prázdne = stránka staršej verzie, ktorá pole ešte nepozná. Pri úprave sa potom odovzdanie nemení.
+    odovzdanie: ODOVZDANIE[item.odovzdanie] ? item.odovzdanie : ''
   };
   if (!c.kam || !c.dovod || !c.stav || !(Math.floor(pocet) === pocet && pocet >= 1 && pocet <= 999)) throw {code: 'bad_request'};
   if (c.dovod === 'fix' && c.poznamka.length < 3) throw {code: 'note_required'};
@@ -440,6 +460,7 @@ function addItem_(item, org, req) {
   row.kam = c.kam; row.dovod = DOVOD[c.dovod]; row.pocet = c.pocet; row.stav = STAV[c.stav];
   row.termin = c.termin ? new Date(c.termin + 'T12:00:00') : ''; row.poznamka = safe_(c.poznamka);
   row.zapisal = who; row.zapisane = now; row.upravil = who; row.upravene = now; row.klient = cl.klient; row.vlastnik = me;
+  row.odovzdanie = c.odovzdanie ? ODOVZDANIE[c.odovzdanie] : '';
   sh.appendRow(HEAD.map(function (h) { return row[h]; }));
 }
 
@@ -455,6 +476,7 @@ function updateItem_(id, item, req) {
   // Mení sa len to, čo je vo formulári. Organizátor, tier a autor zostávajú.
   sh.getRange(row, C.kam, 1, 6).setValues([[c.kam, DOVOD[c.dovod], c.pocet, STAV[c.stav],
     c.termin ? new Date(c.termin + 'T12:00:00') : '', safe_(c.poznamka)]]);
+  if (c.odovzdanie) sh.getRange(row, C.odovzdanie).setValue(ODOVZDANIE[c.odovzdanie]);
   sh.getRange(row, C.upravil, 1, 2).setValues([[memberName_(me, team), new Date()]]);
 }
 
